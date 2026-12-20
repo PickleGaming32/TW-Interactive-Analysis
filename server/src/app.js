@@ -1,8 +1,13 @@
 import express from 'express'
 import { sequelize } from './db.js'
+import { loadUser } from './middleware/auth.js'
+import { errorHandler, notFound } from './middleware/errors.js'
+import { authRouter } from './routes/auth.js'
+import { usersRouter } from './routes/users.js'
 
 export const app = express()
 
+app.disable('x-powered-by')
 app.use(express.json())
 
 app.get('/api/health', async (req, res) => {
@@ -10,14 +15,9 @@ app.get('/api/health', async (req, res) => {
   res.json({ status: 'ok', db: 'ok' })
 })
 
-// Every error response has the same shape: { error: { code, message } }.
-app.use((req, res) => {
-  res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } })
-})
+app.use('/api', loadUser)
+app.use('/api/auth', authRouter)
+app.use('/api/users', usersRouter)
 
-// Express 5 forwards rejected promises from async handlers here.
-// The 4th parameter must stay: Express recognises error handlers by their arity.
-app.use((err, req, res, next) => {
-  console.error(err)
-  res.status(500).json({ error: { code: 'INTERNAL', message: 'Internal server error' } })
-})
+app.use(notFound)
+app.use(errorHandler)

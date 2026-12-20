@@ -42,6 +42,13 @@ cp .env.example .env    # optional: defaults work without it
 npm run seed            # creates server/app.sqlite with 100,000 readings (~2 s)
 ```
 
+Demo accounts created by the seed (**for local demos only**):
+
+| Username | Password | Role |
+|---|---|---|
+| `admin` | `admin-demo-2026` | admin |
+| `analyst01` … `analyst20` | `analyst-demo-2026` | analyst |
+
 `npm run seed` **drops and recreates all tables**. Use `npm run seed -- --readings=1000000` for a larger dataset.
 The output is deterministic: every run produces the same rows.
 

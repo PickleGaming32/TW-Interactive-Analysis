@@ -18,10 +18,11 @@ Run everything with `npm test`. Every test creates its own data, so tests do not
 | Area | Type | Key cases | Version |
 |---|---|---|---|
 | Health and error format | integration | health ok; unknown route → standard 404 shape | v0.1 ✓ |
-| Models and constraints (I5) | integration | out-of-range values rejected by the database; duplicate `(dataset, station, time)` rejected; foreign keys enforced | v0.3 |
-| Seed | integration | same seed → identical rows; requested count produced | v0.3 |
-| Authentication | integration | register, login, logout; wrong password → 401 with no user enumeration; hash never in responses | v0.4 |
-| Authorization (I3) | negative | analyst → 403 on every admin route; no session → 401 | v0.4 |
+| Models and constraints (I5) | integration | out-of-range values rejected by the database (model validation bypassed); duplicate `(dataset, station, time)` rejected; foreign keys enforced | v0.3 ✓ |
+| Seed | integration | same seed → identical rows; requested count produced | v0.3 ✓ |
+| Authentication | integration | register, login, logout; wrong password → 401 with no user enumeration; hash never in responses; salted hashes; truncated hash never verifies; expired and forged sessions rejected | v0.4 ✓ |
+| Authorization (I3) | negative | analyst → 403 on every admin route; no session → 401; self-registration cannot create an admin | v0.4 ✓ |
+| Error mapping | integration | real Sequelize errors → 400 / 409; CHECK violation → 400 despite Sequelize's "unique" label; malformed JSON → 400; unexpected → 500 without details | v0.4 ✓ |
 | Readings query | integration | each filter; each sort field and direction; invalid params → 400 with details | v0.5 |
 | **Pagination invariant (I2)** | property | walk all pages for several filter/sort combinations, including many equal sort values: union = unfiltered query result, no id repeated | v0.5 |
 | Saved analyses (I3) | integration + negative | CRUD by owner; another user's analysis → 404 for read, update and delete; duplicate name → 409 | v0.6 |

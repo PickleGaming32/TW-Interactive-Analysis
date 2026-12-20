@@ -67,6 +67,7 @@ erDiagram
 | `Stations` | `id` PK · `code` TEXT NOT NULL UNIQUE · `name` TEXT NOT NULL · `region` TEXT NOT NULL · `latitude` REAL CHECK −90..90 · `longitude` REAL CHECK −180..180 · `elevationM` REAL · timestamps |
 | `Datasets` | `id` PK · `name` TEXT NOT NULL UNIQUE · `description` TEXT · `status` TEXT NOT NULL CHECK IN (`draft`,`validating`,`published`,`archived`) DEFAULT `draft` · `createdById` FK→Users NOT NULL · `validationError` TEXT · `publishedAt` DATETIME · timestamps |
 | `Readings` | `id` PK · `datasetId` FK→Datasets NOT NULL ON DELETE CASCADE · `stationId` FK→Stations NOT NULL · `recordedAt` DATETIME NOT NULL · `temperatureC` REAL NOT NULL CHECK −60..60 · `humidityPct` REAL NOT NULL CHECK 0..100 · `windSpeedMs` REAL NOT NULL CHECK ≥ 0 · `precipitationMm` REAL NOT NULL CHECK ≥ 0 · UNIQUE(`datasetId`,`stationId`,`recordedAt`) |
+| `Sessions` | `tokenHash` TEXT PK (SHA-256 of the cookie token) · `userId` FK→Users NOT NULL ON DELETE CASCADE · `expiresAt` DATETIME NOT NULL · `createdAt` |
 | `SavedAnalyses` | `id` PK · `ownerId` FK→Users NOT NULL ON DELETE CASCADE · `datasetId` FK→Datasets NOT NULL · `name` TEXT NOT NULL · `definition` JSON NOT NULL · UNIQUE(`ownerId`,`name`) · timestamps |
 
 SQLite enforces foreign keys only with `PRAGMA foreign_keys = ON`, which the connection sets.
@@ -86,6 +87,11 @@ Roles: **A** = any logged-in user, **adm** = admin only.
 | POST | `/auth/login` | public | start a session |
 | POST | `/auth/logout` | A | end the session |
 | GET | `/auth/me` | A | current user (`id`, `username`, `role`) |
+
+### Users
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/users` | adm | list accounts (`id`, `username`, `role`, `createdAt`), never hashes |
 
 ### Datasets
 | Method | Path | Role | Purpose |
@@ -162,11 +168,11 @@ then one transaction upserting by `code`. A failure at any point leaves the `Sta
 
 | Topic | Policy |
 |---|---|
-| Passwords | bcrypt hash (cost 12); plaintext never stored or logged |
-| Sessions | `express-session` with a database-backed store; cookie `httpOnly`, `sameSite=lax`, `secure` in production; session id regenerated on login, destroyed on logout |
+| Passwords | scrypt from `node:crypto` (N=2¹⁴, r=8, p=5: an OWASP-recommended set, ~100 ms and 16 MiB per hash), random 16-byte salt, stored as `scrypt$N$r$p$salt$hash`; compared with `timingSafeEqual`. Chosen over bcrypt: standard library, no native build. Login for an unknown user still runs one scrypt, so timing does not reveal which usernames exist. Plaintext is never stored or logged; length 8–128 |
+| Sessions | own `Sessions` table instead of `express-session`: a 256-bit random token in cookie `sid`; the database stores only its SHA-256, so a database leak exposes no usable session. Cookie `httpOnly`, `sameSite=lax`, `secure` in production; expires after 7 days; a new token on every login; deleted on logout (so logout really ends the session) |
 | CORS | not enabled: the SPA and API share one origin (Vite proxy in dev, Express static in production) |
 | CSRF | `sameSite=lax` cookies plus JSON-only bodies on state-changing routes; no form posts |
 | Authorization | role middleware on admin routes; ownership is part of the query (`WHERE ownerId = :me`), so other users' objects are simply not found |
 | Input | every route validates its parameters and body before touching the database; Sequelize parameterizes all queries |
-| Secrets | `SESSION_SECRET` in `.env` only; `.env` is gitignored, `.env.example` has placeholders |
+| Secrets | none needed so far: session tokens are random, not signed. `.env` is gitignored; `.env.example` lists every variable without real values |
 | Errors and logs | `500` responses carry no stack trace; logs never include passwords, hashes or session ids |

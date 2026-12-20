@@ -1,6 +1,12 @@
 import { sequelize, User, Station, Dataset, Reading, RANGES } from './models/index.js'
+import { hashPassword } from './services/auth.js'
 
 // Deterministic synthetic data: the same options always produce the same rows.
+// (Password hashes use a random salt, so they differ between runs; the passwords do not.)
+
+// Demo only: published in the README so the app can be demonstrated. Never reuse them.
+export const DEMO_PASSWORDS = { admin: 'admin-demo-2026', analyst: 'analyst-demo-2026' }
+const ANALYSTS = 20
 
 const HOUR_MS = 3_600_000
 const CHUNK = 2_000 // rows per INSERT: 2,000 × 7 columns stays under SQLite's 32,766-parameter limit
@@ -122,9 +128,16 @@ export async function seed({ readings = 100_000, seed: seedValue = 20260101 } = 
   await sequelize.sync({ force: true })
 
   return sequelize.transaction(async (transaction) => {
-    // '!' is not a valid bcrypt hash, so this account cannot log in until authentication (v0.4)
-    // gives it a real password.
-    const admin = await User.create({ username: 'admin', passwordHash: '!', role: 'admin' }, { transaction })
+    // Demo accounts, documented in the README. One hash per distinct password: hashing is
+    // deliberately slow (~100 ms), and 21 hashes per seed would slow every test that seeds.
+    const [adminHash, analystHash] = await Promise.all([hashPassword(DEMO_PASSWORDS.admin), hashPassword(DEMO_PASSWORDS.analyst)])
+    const admin = await User.create({ username: 'admin', passwordHash: adminHash, role: 'admin' }, { transaction })
+    const analysts = Array.from({ length: ANALYSTS }, (_, i) => ({
+      username: `analyst${String(i + 1).padStart(2, '0')}`,
+      passwordHash: analystHash,
+      role: 'analyst',
+    }))
+    await User.bulkCreate(analysts, { transaction })
 
     const stations = generateStations(rng)
     const created = await Station.bulkCreate(stations, { transaction })
@@ -136,7 +149,7 @@ export async function seed({ readings = 100_000, seed: seedValue = 20260101 } = 
       { name: 'Winter 2025 sample', status: 'archived', publishedAt: new Date('2025-04-01T00:00:00Z'), count: 240, start: '2025-01-01T00:00:00Z' },
     ]
 
-    const summary = { users: 1, stations: created.length, datasets: {} }
+    const summary = { users: 1 + ANALYSTS, stations: created.length, datasets: {} }
     for (const { count, start, ...fields } of datasets) {
       const dataset = await Dataset.create({ ...fields, description: `${count} hourly readings`, createdById: admin.id }, { transaction })
       // The small samples use the first 10 stations, so they stay small but realistic.
