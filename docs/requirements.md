@@ -25,7 +25,7 @@ Centru, București-Ilfov).
 | Role | Who | Can do |
 |---|---|---|
 | **analyst** (ordinary) | Any registered user | Browse **published** datasets; query, filter, sort and page readings; aggregate; export results; run client-side indicators; create, edit and delete **their own** saved analyses |
-| **admin** (privileged) | Data curators | Everything an analyst can, plus: create datasets, load readings into draft datasets, submit datasets for validation, archive datasets, import stations from the registry |
+| **admin** (privileged) | Data curators | Everything an analyst can, plus: create datasets, load readings into draft datasets, submit datasets for validation, archive datasets, import stations from the registry *(M3)* |
 | **Station registry** (external system) | Local simulator of a national station registry | Supplies station metadata on request |
 
 The server enforces permissions on every request; the UI hiding a button is never the protection.
@@ -98,7 +98,7 @@ Validation runs in the server process right after submission. If the server stop
 - A user lists, opens, renames and deletes only their own analyses; another user's analysis returns `404`.
 - An analysis on an archived dataset can still be opened and run, but not edited.
 
-### UC6: Export results (analyst, admin)
+### UC6: Export results (analyst, admin) *(M3)*
 - Filtered readings or an aggregation result download as CSV.
 - Exports stream from the database, so memory use does not grow with result size.
 
@@ -110,7 +110,7 @@ Validation runs in the server process right after submission. If the server stop
 
 ### UC8: Curate datasets (admin)
 - Create a dataset, load readings into it while it is `draft`, submit it, archive it (transitions per §3).
-- Import or refresh stations from the registry; importing the same station twice updates it instead of creating
+- *(M3)* Import or refresh stations from the registry; importing the same station twice updates it instead of creating
   a duplicate. If the registry fails or times out, the import reports `502` and changes nothing.
 - An analyst calling any of these endpoints receives `403`.
 
