@@ -45,4 +45,34 @@ limitation found (or how it was verified), the correction, and the outcome.
 
 ### andulazar
 
-*To be written by andulazar.*
+**v0.8, aggregation and the first coverage report.**
+
+- **Requirement.** `GET /datasets/:id/aggregates` had to group 100,000+ readings in SQL with evidence of its cost
+  (DBP), and the project needed an initial coverage report against ≥ 70% statements / ≥ 60% branches.
+- **What the agent did.** It wrote the aggregates service, tests against values computed in plain JavaScript, a
+  benchmark, and the `c8` setup. Early on it also made the `Stations` join conditional, with a code comment saying
+  the saving was "measured in" a results file. That file did not exist yet.
+- **Inspection.**
+  1. I checked the claim in the comment against the benchmark: with and without the join, the month query took
+     54 vs 58 ms at 100k (615 vs 636 ms at 1M). That is run-to-run noise.
+  2. The query plans showed the real cost. Grouping by station read every row through an index that lacks the
+     measured columns, with one random table lookup per row: 210 ms, slower than a plain table scan.
+  3. The first coverage run showed 100% statements but 98.95% branches, so I looked at each uncovered branch.
+- **Defects found.**
+  1. An optimization justified by a measurement that had not been made, and which gave nothing once made.
+  2. Two real untested paths: the 413 "body too large" mapping had never run, and neither had a login with no
+     body. c8 counts an `if` line as covered when only its condition runs, so statement coverage hid both.
+  3. Installing `c8` added 4 moderate audit warnings (`glob`, `minimatch`), and `npm audit fix --force` would
+     have downgraded `c8`.
+- **Correction.**
+  1. The conditional join was removed (one query shape), and the measurement is now part of the benchmark report.
+  2. A covering index on `(datasetId, stationId, recordedAt, temperatureC, humidityPct, windSpeedMs,
+     precipitationMm)` was added: by station 210 → 21 ms, by region 77 → 49 ms, results identical.
+  3. Tests for both paths were added (99.48% branches), and the two remaining gaps are explained in
+     [testing.md](testing.md).
+  4. `overrides` pin patched `glob` and `minimatch`. Audit is clean, and coverage was re-run on them.
+- **Outcome.** The aggregation objective (p95 ≤ 800 ms) holds at 100k with a worst case of 90 ms. At 1M, grouping
+  by day takes about 1 s, recorded as a limitation with an upgrade path in
+  [ADR 0002](adr/0002-dbp-aggregation-index.md). Swapping `MIN` for `MAX` in one metric makes 5 tests fail. Lesson:
+  a performance claim in a comment needs its number, and branch coverage, not statement coverage, is the useful
+  signal.
