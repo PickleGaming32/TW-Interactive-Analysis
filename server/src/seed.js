@@ -1,4 +1,4 @@
-import { sequelize, User, Station, Dataset, Reading, RANGES } from './models/index.js'
+import { sequelize, User, Station, Dataset, Reading, SavedAnalysis, RANGES } from './models/index.js'
 import { hashPassword } from './services/auth.js'
 
 // Deterministic synthetic data: the same options always produce the same rows.
@@ -7,6 +7,14 @@ import { hashPassword } from './services/auth.js'
 // Demo only: published in the README so the app can be demonstrated. Never reuse them.
 export const DEMO_PASSWORDS = { admin: 'admin-demo-2026', analyst: 'analyst-demo-2026' }
 const ANALYSTS = 20
+
+// Every analyst starts with these, on the main published dataset. Same shape the API stores:
+// readings query parameters as strings, plus a chart type.
+const SAMPLE_ANALYSES = [
+  { name: 'Coldest hours in Centru', definition: { query: { region: 'Centru', sort: 'temperatureC' }, chartType: 'table' } },
+  { name: 'Heaviest rain', definition: { query: { sort: '-precipitationMm' }, chartType: 'bar' } },
+  { name: 'February at station 1', definition: { query: { stationId: '1', from: '2026-02-01T00:00:00Z', to: '2026-03-01T00:00:00Z' }, chartType: 'line' } },
+]
 
 const HOUR_MS = 3_600_000
 const CHUNK = 2_000 // rows per INSERT: 2,000 × 7 columns stays under SQLite's 32,766-parameter limit
@@ -150,13 +158,22 @@ export async function seed({ readings = 100_000, seed: seedValue = 20260101 } = 
     ]
 
     const summary = { users: 1 + ANALYSTS, stations: created.length, datasets: {} }
+    let mainDatasetId
     for (const { count, start, ...fields } of datasets) {
       const dataset = await Dataset.create({ ...fields, description: `${count} hourly readings`, createdById: admin.id }, { transaction })
       // The small samples use the first 10 stations, so they stay small but realistic.
       const subset = count === readings ? stations : stations.slice(0, 10)
       const rows = generateReadings(rng, { stations: subset, stationIds, count, start: new Date(start) })
       summary.datasets[dataset.name] = await insertReadings(rows, dataset.id, transaction)
+      if (fields.status === 'published') mainDatasetId = dataset.id
     }
+
+    const analystIds = (await User.findAll({ where: { role: 'analyst' }, attributes: ['id'], transaction })).map((u) => u.id)
+    const analyses = analystIds.flatMap((ownerId) =>
+      SAMPLE_ANALYSES.map(({ name, definition }) => ({ ownerId, datasetId: mainDatasetId, name, definition })),
+    )
+    await SavedAnalysis.bulkCreate(analyses, { transaction })
+    summary.savedAnalyses = analyses.length
     return summary
   })
 }

@@ -137,9 +137,14 @@ Aggregates: the same filters, plus `groupBy` (`station` | `region` | `day` | `mo
 |---|---|---|---|
 | GET | `/analyses` | A | the caller's own analyses |
 | POST | `/analyses` | A | create |
-| GET | `/analyses/:id` | A | owner only (others → 404) |
-| PATCH | `/analyses/:id` | A | owner only; rename or change definition |
+| GET | `/analyses/:id` | A | owner only (others → 404, admins included) |
+| PATCH | `/analyses/:id` | A | owner only; rename or change definition (`datasetId` is fixed) |
 | DELETE | `/analyses/:id` | A | owner only |
+
+An analysis definition is `{ "query": { ... }, "chartType": "table" | "line" | "bar" | "histogram" }`. `query` holds
+the parameters of `GET /datasets/:id/readings` (stored as strings, without `cursor` and `limit`) and is validated by
+the same parser, so a saved analysis always runs. Grouping and metrics join the definition with aggregates (v0.8).
+Analyses on an archived dataset can be opened, run and deleted, but not created or edited (`409 DATASET_ARCHIVED`).
 
 ### Errors
 
@@ -151,7 +156,7 @@ Aggregates: the same filters, plus `groupBy` (`station` | `region` | `day` | `mo
 | 401 | `UNAUTHENTICATED` | no or expired session; wrong credentials |
 | 403 | `FORBIDDEN` | logged in, but the role is not allowed |
 | 404 | `NOT_FOUND` | missing, or exists but the caller may not know it does |
-| 409 | `CONFLICT` / `INVALID_TRANSITION` | unique violation; workflow transition not allowed |
+| 409 | `CONFLICT` / `INVALID_TRANSITION` / `DATASET_ARCHIVED` | unique violation; workflow transition not allowed; editing an analysis on an archived dataset |
 | 502 | `UPSTREAM_UNAVAILABLE` | station registry failed or timed out |
 | 500 | `INTERNAL` | anything else; details only in server logs |
 
