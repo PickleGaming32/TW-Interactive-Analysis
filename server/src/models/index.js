@@ -76,6 +76,14 @@ export const SORT_INDEXES = SORT_FIELDS.map((field) => ({
   fields: ['datasetId', field],
 }))
 
+// DBP (docs/adr/0002-dbp-aggregation-index.md): a covering index for GROUP BY. It holds every
+// column an aggregate reads, so SQLite reads only this dataset's index entries, sequentially, and
+// never the table. Ordered by station first, so grouping by station needs no sort at all.
+export const AGGREGATE_INDEX = {
+  name: 'readings_dataset_aggregate',
+  fields: ['datasetId', 'stationId', 'recordedAt', 'temperatureC', 'humidityPct', 'windSpeedMs', 'precipitationMm'],
+}
+
 export const Reading = sequelize.define(
   'Reading',
   {
@@ -88,7 +96,7 @@ export const Reading = sequelize.define(
   {
     // 100k+ rows that never change after publishing: createdAt/updatedAt would only cost space.
     timestamps: false,
-    indexes: [{ unique: true, fields: ['datasetId', 'stationId', 'recordedAt'] }, ...SORT_INDEXES],
+    indexes: [{ unique: true, fields: ['datasetId', 'stationId', 'recordedAt'] }, ...SORT_INDEXES, AGGREGATE_INDEX],
   },
 )
 

@@ -65,6 +65,7 @@ npm run dev:client      # UI on http://localhost:5173, proxies /api to the API
 
 ```bash
 npm test                # server tests (node:test + supertest, in-memory SQLite)
+npm run coverage        # same tests under c8; fails below 70% statements / 60% branches; HTML in server/coverage/
 ```
 
 ## DBP benchmark
@@ -73,9 +74,12 @@ npm test                # server tests (node:test + supertest, in-memory SQLite)
 npm run seed            # or: npm run seed -- --readings=1000000
 npm run bench:dbp       # plans and timings without/with the sort indexes
 npm run bench:dbp -- --out=../docs/packages/dbp-results/100k.md
+npm run bench:aggregates   # GROUP BY timings without/with the covering index
+npm run bench:aggregates -- --out=../docs/packages/dbp-results/aggregates-100k.md
 ```
 
-Results and the decision record: [docs/packages/dbp.md](docs/packages/dbp.md), [ADR 0001](docs/adr/0001-dbp-indexes.md).
+Results and the decision records: [docs/packages/dbp.md](docs/packages/dbp.md), [ADR 0001](docs/adr/0001-dbp-indexes.md)
+(readings), [ADR 0002](docs/adr/0002-dbp-aggregation-index.md) (aggregates).
 
 ## Production build
 

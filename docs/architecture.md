@@ -39,7 +39,7 @@ server/
     routes/           HTTP layer: parse + validate input, call services, shape responses
     services/         business rules: dataset state machine, queries, authorization checks
     middleware/       authentication, role checks, error mapping
-  scripts/seed.js     deterministic seed (users, stations, 100k readings)
+  scripts/            seed (users, stations, 100k readings) and DBP benchmarks
   test/               node:test + supertest
 client/src/
   compute/            pure indicator functions shared by main thread and worker (M3)
@@ -73,7 +73,9 @@ erDiagram
 SQLite enforces foreign keys only with `PRAGMA foreign_keys = ON`, which the connection sets.
 
 Secondary indexes on `Readings` were added from measured query plans (DBP, v0.7): one `(datasetId, field)` index per
-sortable field. Rationale and numbers: [ADR 0001](adr/0001-dbp-indexes.md). The seed runs `ANALYZE` after loading, and
+sortable field. Rationale and numbers: [ADR 0001](adr/0001-dbp-indexes.md). Aggregates (v0.8) read one covering index
+`readings_dataset_aggregate` on `(datasetId, stationId, recordedAt, temperatureC, humidityPct, windSpeedMs,
+precipitationMm)`: [ADR 0002](adr/0002-dbp-aggregation-index.md). The seed runs `ANALYZE` after loading, and
 the server runs `PRAGMA optimize=0x10002` at startup, so the query planner has statistics.
 
 ## 4. REST API
@@ -124,8 +126,18 @@ Response:
 
 `nextCursor` is opaque to the client (base64 of the last row's sort value and `id`) and is `null` on the last page.
 
-Aggregates: the same filters, plus `groupBy` (`station` | `region` | `day` | `month`) and `metrics`
-(comma-separated from `count, avgTemp, minTemp, maxTemp, avgHumidity, maxWind, totalPrecip`).
+Aggregates: the same filters, plus `groupBy` (required: `station` | `region` | `day` | `month`) and `metrics`
+(comma-separated, default `count,avgTemperature`, from `count`, `avgTemperature`, `minTemperature`, `maxTemperature`,
+`avgHumidity`, `maxWindSpeed`, `totalPrecipitation`; named so they cannot be confused with the `minTemp`/`maxTemp`
+filters). `sort`, `limit` and `cursor` are rejected: groups come ordered by key, and there are at most a few
+hundred, so there is no paging. Computed in one SQL `GROUP BY`; averages and sums are rounded to 2 decimals.
+Day and month keys are UTC dates (`2026-01-31`, `2026-01`). Response:
+
+```json
+{ "groupBy": "station", "metrics": ["count", "avgTemperature"],
+  "items": [ { "key": 1, "station": { "id": 1, "code": "RO-001", "name": "Iași", "region": "Nord-Est" },
+               "count": 2000, "avgTemperature": 2.13 } ] }
+```
 
 ### Stations
 | Method | Path | Role | Purpose |
@@ -142,9 +154,12 @@ Aggregates: the same filters, plus `groupBy` (`station` | `region` | `day` | `mo
 | PATCH | `/analyses/:id` | A | owner only; rename or change definition (`datasetId` is fixed) |
 | DELETE | `/analyses/:id` | A | owner only |
 
-An analysis definition is `{ "query": { ... }, "chartType": "table" | "line" | "bar" | "histogram" }`. `query` holds
-the parameters of `GET /datasets/:id/readings` (stored as strings, without `cursor` and `limit`) and is validated by
-the same parser, so a saved analysis always runs. Grouping and metrics join the definition with aggregates (v0.8).
+An analysis definition is `{ "query": { ... }, "chartType": "table" | "line" | "bar" | "histogram", "aggregate"?: { ... } }`.
+`query` holds the parameters of `GET /datasets/:id/readings` (stored as strings, without `cursor` and `limit`) and is
+validated by the same parser, so a saved analysis always runs. The optional `aggregate` = `{ "groupBy": ..., "metrics": ... }`
+makes it a grouped analysis: it runs on `GET /datasets/:id/aggregates` with the filters from `query` (`sort` applies
+to readings only). `metrics` may be a list or a comma-separated string, defaults to `count,avgTemperature`, and is
+stored as a deduplicated comma-separated string.
 Analyses on an archived dataset can be opened, run and deleted, but not created or edited (`409 DATASET_ARCHIVED`).
 
 ### Errors

@@ -165,3 +165,48 @@ describe('invalid input → 400 naming the field', () => {
     assert.equal(res.status, 400)
   })
 })
+
+describe('grouped analyses (aggregate in the definition)', () => {
+  const grouped = (aggregate, query = { region: 'Centru', sort: '-temperatureC' }) =>
+    valid({ name: `Grouped ${Math.random()}`, definition: { query, chartType: 'bar', aggregate } })
+
+  test('saved with groupBy and metrics; a metrics list is stored as a deduplicated string', async () => {
+    const res = await alice.post('/api/analyses').send(grouped({ groupBy: 'day', metrics: ['count', 'avgTemperature', 'count'] }))
+    assert.equal(res.status, 201)
+    assert.deepEqual(res.body.analysis.definition.aggregate, { groupBy: 'day', metrics: 'count,avgTemperature' })
+  })
+
+  test('metrics default to count and avgTemperature', async () => {
+    const res = await alice.post('/api/analyses').send(grouped({ groupBy: 'region' }))
+    assert.equal(res.body.analysis.definition.aggregate.metrics, 'count,avgTemperature')
+  })
+
+  test('a saved grouped analysis runs unchanged on the aggregates endpoint', async () => {
+    const { analysis } = (await alice.post('/api/analyses').send(grouped({ groupBy: 'station', metrics: 'count,maxWindSpeed' }))).body
+    const { sort, ...filters } = analysis.definition.query
+    const params = new URLSearchParams({ ...filters, ...analysis.definition.aggregate })
+    const res = await alice.get(`/api/datasets/${analysis.datasetId}/aggregates?${params}`)
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    assert.ok(res.body.items.every((i) => i.station.region === 'Centru'))
+  })
+
+  for (const [label, aggregate, field] of [
+    ['unknown groupBy', { groupBy: 'week' }, 'definition.aggregate.groupBy'],
+    ['missing groupBy', { metrics: 'count' }, 'definition.aggregate.groupBy'],
+    ['unknown metric', { groupBy: 'day', metrics: 'median' }, 'definition.aggregate.metrics'],
+    ['metrics of the wrong type', { groupBy: 'day', metrics: 5 }, 'definition.aggregate.metrics'],
+    ['unknown aggregate field', { groupBy: 'day', having: 'x' }, 'definition.aggregate.having'],
+    ['aggregate not an object', 'day', 'definition.aggregate'],
+  ]) {
+    test(`invalid aggregate → 400: ${label}`, async () => {
+      const res = await alice.post('/api/analyses').send(grouped(aggregate))
+      assert.equal(res.status, 400)
+      assert.ok(res.body.error.details.some((d) => d.field === field), JSON.stringify(res.body.error.details))
+    })
+  }
+
+  test('an invalid filter is reported once, under query, not again under aggregate', async () => {
+    const res = await alice.post('/api/analyses').send(grouped({ groupBy: 'day' }, { region: 'Atlantis' }))
+    assert.deepEqual(res.body.error.details.map((d) => d.field), ['definition.query.region'])
+  })
+})

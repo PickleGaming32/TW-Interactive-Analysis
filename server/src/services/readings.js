@@ -5,21 +5,23 @@ import { validationError } from '../middleware/errors.js'
 export { SORT_FIELDS }
 export const DEFAULT_LIMIT = 50
 export const MAX_LIMIT = 500
-const PARAMETERS = new Set(['stationId', 'region', 'from', 'to', 'minTemp', 'maxTemp', 'sort', 'limit', 'cursor'])
+export const FILTER_PARAMETERS = ['stationId', 'region', 'from', 'to', 'minTemp', 'maxTemp']
+const PAGE_PARAMETERS = ['sort', 'limit', 'cursor']
 
 /**
- * Validates and converts the query string of GET /datasets/:id/readings.
- * Collects every problem, then throws one 400 listing them all.
+ * Typed readers for a query string that record problems instead of throwing, so one 400 can list
+ * every bad field. Shared by the readings and aggregates endpoints. `finish(result)` throws if
+ * anything failed, otherwise returns `result`.
  */
-export function parseReadingQuery(query) {
+export function createQueryParser(query, allowed) {
   const details = []
-  // Returns undefined on purpose: helpers `return fail(...)` to mean "no value". (Returning
+  // Returns undefined on purpose: readers `return fail(...)` to mean "no value". (Returning
   // push()'s result, the new array length, once made a repeated ?limit= crash with a 500.)
   const fail = (field, issue) => {
     details.push({ field, issue })
   }
 
-  for (const key of Object.keys(query)) if (!PARAMETERS.has(key)) fail(key, 'unknown parameter')
+  for (const key of Object.keys(query)) if (!allowed.includes(key)) fail(key, 'unknown parameter')
 
   // Express 5 turns ?a=1&a=2 into an array; every parameter here is single-valued.
   const text = (key) => {
@@ -45,42 +47,71 @@ export function parseReadingQuery(query) {
     if (Number.isNaN(value.getTime())) return fail(key, 'must be an ISO 8601 date-time')
     return value
   }
+  const finish = (result) => {
+    if (details.length) throw validationError(details)
+    return result
+  }
+  return { fail, text, number, date, finish }
+}
 
+/** The filters common to readings, aggregates and saved analyses. */
+export function parseFilters(p) {
   const [tMin, tMax] = RANGES.temperatureC
+  const filters = {
+    stationId: p.number('stationId', { integer: true, min: 1 }),
+    region: p.text('region'),
+    from: p.date('from'),
+    to: p.date('to'),
+    minTemp: p.number('minTemp', { min: tMin, max: tMax }),
+    maxTemp: p.number('maxTemp', { min: tMin, max: tMax }),
+  }
+  if (filters.region !== undefined && !REGION_NAMES.includes(filters.region)) p.fail('region', 'unknown region')
+  if (filters.from && filters.to && filters.from >= filters.to) p.fail('to', 'must be after from')
+  if (filters.minTemp !== undefined && filters.maxTemp !== undefined && filters.minTemp > filters.maxTemp) {
+    p.fail('maxTemp', 'must not be below minTemp')
+  }
+  return filters
+}
+
+/** Validates and converts the query string of GET /datasets/:id/readings. */
+export function parseReadingQuery(query) {
+  const p = createQueryParser(query, [...FILTER_PARAMETERS, ...PAGE_PARAMETERS])
   const result = {
-    stationId: number('stationId', { integer: true, min: 1 }),
-    region: text('region'),
-    from: date('from'),
-    to: date('to'),
-    minTemp: number('minTemp', { min: tMin, max: tMax }),
-    maxTemp: number('maxTemp', { min: tMin, max: tMax }),
-    limit: number('limit', { integer: true, min: 1, max: MAX_LIMIT }) ?? DEFAULT_LIMIT,
+    ...parseFilters(p),
+    limit: p.number('limit', { integer: true, min: 1, max: MAX_LIMIT }) ?? DEFAULT_LIMIT,
     sort: { field: 'recordedAt', desc: false },
     cursor: undefined,
   }
 
-  if (result.region !== undefined && !REGION_NAMES.includes(result.region)) fail('region', 'unknown region')
-  if (result.from && result.to && result.from >= result.to) fail('to', 'must be after from')
-  if (result.minTemp !== undefined && result.maxTemp !== undefined && result.minTemp > result.maxTemp) {
-    fail('maxTemp', 'must not be below minTemp')
-  }
-
-  const sort = text('sort')
+  const sort = p.text('sort')
   if (sort !== undefined) {
     const desc = sort.startsWith('-')
     const field = desc ? sort.slice(1) : sort
     if (SORT_FIELDS.includes(field)) result.sort = { field, desc }
-    else fail('sort', `one of ${SORT_FIELDS.join(', ')}, optionally prefixed with -`)
+    else p.fail('sort', `one of ${SORT_FIELDS.join(', ')}, optionally prefixed with -`)
   }
 
-  const cursor = text('cursor')
+  const cursor = p.text('cursor')
   if (cursor !== undefined) {
     result.cursor = decodeCursor(cursor, result.sort)
-    if (!result.cursor) fail('cursor', 'invalid, or created for a different sort order')
+    if (!result.cursor) p.fail('cursor', 'invalid, or created for a different sort order')
   }
 
-  if (details.length) throw validationError(details)
-  return result
+  return p.finish(result)
+}
+
+/**
+ * WHERE conditions on Readings for the parsed filters. The region filter is not here: region is a
+ * Station column, so callers put it on the Station join.
+ */
+export function filterConditions(datasetId, f) {
+  const conditions = [{ datasetId }]
+  if (f.stationId !== undefined) conditions.push({ stationId: f.stationId })
+  if (f.from) conditions.push({ recordedAt: { [Op.gte]: f.from } })
+  if (f.to) conditions.push({ recordedAt: { [Op.lt]: f.to } })
+  if (f.minTemp !== undefined) conditions.push({ temperatureC: { [Op.gte]: f.minTemp } })
+  if (f.maxTemp !== undefined) conditions.push({ temperatureC: { [Op.lte]: f.maxTemp } })
+  return conditions
 }
 
 // The cursor is the last row's position in the sort order: its sort value and id. base64url keeps
@@ -116,12 +147,7 @@ function decodeCursor(cursor, sort) {
  */
 export async function findReadings(datasetId, q) {
   const { field, desc } = q.sort
-  const conditions = [{ datasetId }]
-  if (q.stationId !== undefined) conditions.push({ stationId: q.stationId })
-  if (q.from) conditions.push({ recordedAt: { [Op.gte]: q.from } })
-  if (q.to) conditions.push({ recordedAt: { [Op.lt]: q.to } })
-  if (q.minTemp !== undefined) conditions.push({ temperatureC: { [Op.gte]: q.minTemp } })
-  if (q.maxTemp !== undefined) conditions.push({ temperatureC: { [Op.lte]: q.maxTemp } })
+  const conditions = filterConditions(datasetId, q)
   if (q.cursor) {
     // Row-value comparison: (field, id) > (v, id). SQLite seeks straight to that position in the
     // (datasetId, field) index (whose entries end with the rowid = id). The equivalent
