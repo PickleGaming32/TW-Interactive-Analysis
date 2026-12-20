@@ -1,0 +1,172 @@
+# Architecture
+
+## 1. Overview
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI[React SPA<br/>main thread]
+        W[Web Worker<br/>indicator computation]
+        UI <-- postMessage --> W
+    end
+    subgraph Server[Node.js process]
+        API[Express API<br/>routes → middleware → services]
+        ORM[Sequelize]
+    end
+    DB[(SQLite)]
+    REG[Station registry<br/>simulator]
+
+    UI -- "fetch /api (session cookie)" --> API
+    API --> ORM --> DB
+    API -- "HTTP, 3 s timeout" --> REG
+```
+
+- **Development:** Vite serves the SPA on port 5173 and proxies `/api` to Express on port 3000, so the browser sees a
+  single origin.
+- **Production *(M3)*:** Express serves the built SPA from `client/dist`; still a single origin.
+- **Station registry simulator *(M3)*:** a small separate Express app on port 4000 (`simulator/`), started by its
+  own npm script. It can be told to fail (see §5). Until then the seed provides the stations.
+
+## 2. Code layout
+
+```
+server/
+  src/
+    app.js            Express app: middleware, routes, error handler (no listen → testable)
+    index.js          starts the server
+    db.js             Sequelize connection
+    models/           Sequelize models and associations
+    routes/           HTTP layer: parse + validate input, call services, shape responses
+    services/         business rules: dataset state machine, queries, authorization checks
+    middleware/       authentication, role checks, error mapping
+  scripts/seed.js     deterministic seed (users, stations, 100k readings)
+  test/               node:test + supertest
+client/src/
+  compute/            pure indicator functions shared by main thread and worker (M3)
+simulator/            station registry simulator (M3)
+docs/
+```
+
+Rules live in `services/`, not in routes or the UI, so each one is enforced in exactly one place and can be
+unit-tested without HTTP.
+
+## 3. Data model
+
+```mermaid
+erDiagram
+    User ||--o{ Dataset : creates
+    User ||--o{ SavedAnalysis : owns
+    Dataset ||--o{ Reading : contains
+    Station ||--o{ Reading : records
+    Dataset ||--o{ SavedAnalysis : "analysed by"
+```
+
+| Table | Columns and constraints |
+|---|---|
+| `Users` | `id` PK · `username` TEXT NOT NULL UNIQUE (3–32 chars) · `passwordHash` TEXT NOT NULL · `role` TEXT NOT NULL CHECK IN (`analyst`,`admin`) DEFAULT `analyst` · timestamps |
+| `Stations` | `id` PK · `code` TEXT NOT NULL UNIQUE · `name` TEXT NOT NULL · `region` TEXT NOT NULL · `latitude` REAL CHECK −90..90 · `longitude` REAL CHECK −180..180 · `elevationM` REAL · timestamps |
+| `Datasets` | `id` PK · `name` TEXT NOT NULL UNIQUE · `description` TEXT · `status` TEXT NOT NULL CHECK IN (`draft`,`validating`,`published`,`archived`) DEFAULT `draft` · `createdById` FK→Users NOT NULL · `validationError` TEXT · `publishedAt` DATETIME · timestamps |
+| `Readings` | `id` PK · `datasetId` FK→Datasets NOT NULL ON DELETE CASCADE · `stationId` FK→Stations NOT NULL · `recordedAt` DATETIME NOT NULL · `temperatureC` REAL NOT NULL CHECK −60..60 · `humidityPct` REAL NOT NULL CHECK 0..100 · `windSpeedMs` REAL NOT NULL CHECK ≥ 0 · `precipitationMm` REAL NOT NULL CHECK ≥ 0 · UNIQUE(`datasetId`,`stationId`,`recordedAt`) |
+| `SavedAnalyses` | `id` PK · `ownerId` FK→Users NOT NULL ON DELETE CASCADE · `datasetId` FK→Datasets NOT NULL · `name` TEXT NOT NULL · `definition` JSON NOT NULL · UNIQUE(`ownerId`,`name`) · timestamps |
+
+SQLite enforces foreign keys only with `PRAGMA foreign_keys = ON`, which the connection sets.
+
+Indexes beyond primary keys and `UNIQUE` constraints are **deliberately not designed up front**: the DBP package
+adds them from measured query plans (see [`packages/dbp.md`](packages/dbp.md)).
+
+## 4. REST API
+
+All routes are under `/api` and accept and return JSON, except CSV exports.
+Roles: **A** = any logged-in user, **adm** = admin only.
+
+### Auth
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| POST | `/auth/register` | public | create an **analyst** account (admins exist only via seed) |
+| POST | `/auth/login` | public | start a session |
+| POST | `/auth/logout` | A | end the session |
+| GET | `/auth/me` | A | current user (`id`, `username`, `role`) |
+
+### Datasets
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/datasets` | A | catalogue; analysts get `published` only, admins may pass `?status=` |
+| GET | `/datasets/:id` | A | one dataset (analyst + non-published → 404) |
+| POST | `/datasets` | adm | create a `draft` dataset |
+| POST | `/datasets/:id/readings` | adm | bulk-add readings (draft only, max 5,000 per request) |
+| POST | `/datasets/:id/submit` | adm | `draft → validating` |
+| POST | `/datasets/:id/archive` | adm | `published → archived` |
+
+### Readings, aggregates, export
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/datasets/:id/readings` | A | filtered, sorted, cursor-paginated readings |
+| GET | `/datasets/:id/aggregates` | A | grouped metrics |
+| GET | `/datasets/:id/readings.csv` | A | streamed CSV of filtered readings |
+
+Query parameters for readings: `stationId`, `region`, `from`, `to` (ISO 8601), `minTemp`, `maxTemp`,
+`sort` (field name, prefix `-` for descending, default `recordedAt`), `limit` (1–500, default 50), `cursor`.
+Response:
+
+```json
+{ "items": [ { "id": 1, "recordedAt": "...", "station": { "code": "...", "region": "..." }, "temperatureC": 3.1 } ],
+  "nextCursor": "eyJ2IjoiMjAyNi0wMS0wMVQwMTowMDowMFoiLCJpZCI6Mn0" }
+```
+
+`nextCursor` is opaque to the client (base64 of the last row's sort value and `id`) and is `null` on the last page.
+
+Aggregates: the same filters, plus `groupBy` (`station` | `region` | `day` | `month`) and `metrics`
+(comma-separated from `count, avgTemp, minTemp, maxTemp, avgHumidity, maxWind, totalPrecip`).
+
+### Stations
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/stations` | A | list stations (filter `?region=`) |
+| POST | `/stations/import` | adm | fetch from registry and upsert by `code` |
+
+### Saved analyses
+| Method | Path | Role | Purpose |
+|---|---|---|---|
+| GET | `/analyses` | A | the caller's own analyses |
+| POST | `/analyses` | A | create |
+| GET | `/analyses/:id` | A | owner only (others → 404) |
+| PATCH | `/analyses/:id` | A | owner only; rename or change definition |
+| DELETE | `/analyses/:id` | A | owner only |
+
+### Errors
+
+`{ "error": { "code": "...", "message": "...", "details": [ { "field": "...", "issue": "..." } ] } }`
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | malformed or out-of-range input; `details` lists the fields |
+| 401 | `UNAUTHENTICATED` | no or expired session; wrong credentials |
+| 403 | `FORBIDDEN` | logged in, but the role is not allowed |
+| 404 | `NOT_FOUND` | missing, or exists but the caller may not know it does |
+| 409 | `CONFLICT` / `INVALID_TRANSITION` | unique violation; workflow transition not allowed |
+| 502 | `UPSTREAM_UNAVAILABLE` | station registry failed or timed out |
+| 500 | `INTERNAL` | anything else; details only in server logs |
+
+## 5. Station registry contract
+
+The simulator plays a national station registry. Contract:
+
+- `GET /v1/stations?page=N` → `200 { "stations": [ { "code", "name", "region", "latitude", "longitude", "elevationM" } ], "nextPage": N+1 | null }`
+- Fault injection for tests and demos, via the header `X-Sim-Fault`: `timeout` (never responds),
+  `error` (`500`), `rate-limit` (`429`), `malformed` (invalid JSON).
+
+Our side: a 3-second timeout per request, no automatic retries, all pages fetched before anything is written,
+then one transaction upserting by `code`. A failure at any point leaves the `Stations` table unchanged.
+
+## 6. Security
+
+| Topic | Policy |
+|---|---|
+| Passwords | bcrypt hash (cost 12); plaintext never stored or logged |
+| Sessions | `express-session` with a database-backed store; cookie `httpOnly`, `sameSite=lax`, `secure` in production; session id regenerated on login, destroyed on logout |
+| CORS | not enabled: the SPA and API share one origin (Vite proxy in dev, Express static in production) |
+| CSRF | `sameSite=lax` cookies plus JSON-only bodies on state-changing routes; no form posts |
+| Authorization | role middleware on admin routes; ownership is part of the query (`WHERE ownerId = :me`), so other users' objects are simply not found |
+| Input | every route validates its parameters and body before touching the database; Sequelize parameterizes all queries |
+| Secrets | `SESSION_SECRET` in `.env` only; `.env` is gitignored, `.env.example` has placeholders |
+| Errors and logs | `500` responses carry no stack trace; logs never include passwords, hashes or session ids |
