@@ -10,7 +10,8 @@ import { analysesRouter } from './routes/analyses.js'
 export const app = express()
 
 app.disable('x-powered-by')
-app.use(express.json())
+// 1 MB fits the largest readings upload (4,000 readings, about 550 kB); the default 100 kB would not.
+app.use(express.json({ limit: '1mb' }))
 
 app.get('/api/health', async (req, res) => {
   await sequelize.authenticate()

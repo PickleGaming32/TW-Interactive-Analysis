@@ -1,5 +1,5 @@
 import { SavedAnalysis } from '../models/index.js'
-import { HttpError, validationError } from '../middleware/errors.js'
+import { HttpError, validationError, isObject, rejectUnknownFields } from '../middleware/errors.js'
 import { parseReadingQuery } from './readings.js'
 import { parseAggregateQuery, DEFAULT_METRICS, GROUP_BY } from './aggregates.js'
 import { findReadableDataset } from './datasets.js'
@@ -12,15 +12,6 @@ const notFound = () => new HttpError(404, 'NOT_FOUND', 'Analysis not found')
 const PUBLIC_FIELDS = ['id', 'name', 'datasetId', 'definition', 'createdAt', 'updatedAt']
 const toPublic = (analysis) => Object.fromEntries(PUBLIC_FIELDS.map((f) => [f, analysis[f]]))
 
-function rejectUnknownFields(body, allowed) {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-    throw validationError([{ field: 'body', issue: 'must be a JSON object' }])
-  }
-  const unknown = Object.keys(body).filter((key) => !allowed.includes(key))
-  if (unknown.length) throw validationError(unknown.map((field) => ({ field, issue: 'unknown field' })))
-}
-
-const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
  * A definition is { query, chartType, aggregate? }.

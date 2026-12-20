@@ -66,6 +66,20 @@ export const Dataset = sequelize.define('Dataset', {
   publishedAt: { type: DataTypes.DATE },
 })
 
+// I4 in the database: readings can be added or changed only while their dataset is a draft. A
+// trigger rather than a check in the service, because it runs inside the INSERT or UPDATE statement
+// itself, so it also holds when an upload races with a submit. (A missing dataset makes the subquery
+// NULL, so the trigger stays quiet and the foreign key reports it.)
+const DRAFT_ONLY_TRIGGERS = [
+  `CREATE TRIGGER IF NOT EXISTS readings_draft_only_insert BEFORE INSERT ON Readings
+   WHEN (SELECT status FROM Datasets WHERE id = NEW.datasetId) <> 'draft'
+   BEGIN SELECT RAISE(ABORT, 'DATASET_NOT_DRAFT'); END`,
+  `CREATE TRIGGER IF NOT EXISTS readings_draft_only_update BEFORE UPDATE ON Readings
+   WHEN (SELECT status FROM Datasets WHERE id = OLD.datasetId) <> 'draft'
+     OR (SELECT status FROM Datasets WHERE id = NEW.datasetId) <> 'draft'
+   BEGIN SELECT RAISE(ABORT, 'DATASET_NOT_DRAFT'); END`,
+]
+
 // DBP (docs/adr/0001-dbp-indexes.md): one index per sortable field, so every readings page is an
 // index range scan in the requested order instead of a full scan plus a sort of the whole dataset.
 // `id` is not listed: id is the INTEGER PRIMARY KEY, i.e. SQLite's rowid, which every index entry
@@ -99,6 +113,10 @@ export const Reading = sequelize.define(
     indexes: [{ unique: true, fields: ['datasetId', 'stationId', 'recordedAt'] }, ...SORT_INDEXES, AGGREGATE_INDEX],
   },
 )
+
+Reading.addHook('afterSync', async () => {
+  for (const sql of DRAFT_ONLY_TRIGGERS) await sequelize.query(sql)
+})
 
 export const SavedAnalysis = sequelize.define(
   'SavedAnalysis',

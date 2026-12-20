@@ -160,12 +160,16 @@ export async function seed({ readings = 100_000, seed: seedValue = 20260101 } = 
     const summary = { users: 1 + ANALYSTS, stations: created.length, datasets: {} }
     let mainDatasetId
     for (const { count, start, ...fields } of datasets) {
-      const dataset = await Dataset.create({ ...fields, description: `${count} hourly readings`, createdById: admin.id }, { transaction })
+      // Readings can only be inserted into a draft (I4 trigger), so each dataset is filled as a draft
+      // and then given its final status directly: seeded fixtures, not a pass through the workflow.
+      const { status, publishedAt, ...rest } = fields
+      const dataset = await Dataset.create({ ...rest, description: `${count} hourly readings`, createdById: admin.id }, { transaction })
       // The small samples use the first 10 stations, so they stay small but realistic.
       const subset = count === readings ? stations : stations.slice(0, 10)
       const rows = generateReadings(rng, { stations: subset, stationIds, count, start: new Date(start) })
       summary.datasets[dataset.name] = await insertReadings(rows, dataset.id, transaction)
-      if (fields.status === 'published') mainDatasetId = dataset.id
+      if (status !== 'draft') await dataset.update({ status, publishedAt }, { transaction })
+      if (status === 'published') mainDatasetId = dataset.id
     }
 
     const analystIds = (await User.findAll({ where: { role: 'analyst' }, attributes: ['id'], transaction })).map((u) => u.id)

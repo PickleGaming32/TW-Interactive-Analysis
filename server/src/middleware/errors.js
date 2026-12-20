@@ -11,11 +11,26 @@ export class HttpError extends Error {
 
 export const validationError = (details) => new HttpError(400, 'VALIDATION_ERROR', 'Invalid request', details)
 
+export const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** 400 unless `body` is a JSON object whose keys are all in `allowed`. */
+export function rejectUnknownFields(body, allowed) {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw validationError([{ field: 'body', issue: 'must be a JSON object' }])
+  }
+  const unknown = Object.keys(body).filter((key) => !allowed.includes(key))
+  if (unknown.length) throw validationError(unknown.map((field) => ({ field, issue: 'unknown field' })))
+}
+
+// Raised by the service and by the readings_draft_only_* triggers (I4).
+export const datasetNotDraft = () => new HttpError(409, 'DATASET_NOT_DRAFT', 'Readings can only change while the dataset is a draft')
+
 // Sequelize's SQLite driver labels every constraint failure except foreign keys as
 // SequelizeUniqueConstraintError, CHECK violations included; SQLite's real message is on err.parent.
 // A CHECK failure means bad input (400), not a duplicate (409), so check the message first.
 function fromSequelize(err) {
   const sqliteMessage = err.parent?.message ?? ''
+  if (sqliteMessage.includes('DATASET_NOT_DRAFT')) return datasetNotDraft()
   if (sqliteMessage.includes('CHECK constraint failed')) {
     return validationError([{ field: null, issue: 'a value is outside its allowed range' }])
   }
