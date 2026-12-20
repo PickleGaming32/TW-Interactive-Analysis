@@ -23,8 +23,9 @@ Run everything with `npm test`. Every test creates its own data, so tests do not
 | Authentication | integration | register, login, logout; wrong password → 401 with no user enumeration; hash never in responses; salted hashes; truncated hash never verifies; expired and forged sessions rejected | v0.4 ✓ |
 | Authorization (I3) | negative | analyst → 403 on every admin route; no session → 401; self-registration cannot create an admin | v0.4 ✓ |
 | Error mapping | integration | real Sequelize errors → 400 / 409; CHECK violation → 400 despite Sequelize's "unique" label; malformed JSON → 400; unexpected → 500 without details | v0.4 ✓ |
-| Readings query | integration | each filter; each sort field and direction; invalid params → 400 with details | v0.5 |
-| **Pagination invariant (I2)** | property | walk all pages for several filter/sort combinations, including many equal sort values: union = unfiltered query result, no id repeated | v0.5 |
+| Dataset access (I3) | integration + negative | analyst catalogue = published only; drafts → 404 identical to a missing dataset; archived readable by id; admin sees all | v0.5 ✓ |
+| Readings query | integration | each filter; each sort field and direction (ties by id); limit bounds; 16 invalid queries → 400 naming the field; tampered or mismatched cursor → 400; no N+1 (query count independent of page size) | v0.5 ✓ |
+| **Pagination invariant (I2)** | property | 4 filter sets × 7 sorts, page size 13 (plus 1 and 500): the ids from walking all pages equal, in order, an oracle computed in plain JavaScript; includes `precipitationMm`, where most values tie. Verified to fail when the cursor's id tiebreaker is removed | v0.5 ✓ |
 | Saved analyses (I3) | integration + negative | CRUD by owner; another user's analysis → 404 for read, update and delete; duplicate name → 409 | v0.6 |
 | DBP | benchmark + integration | query plans before/after indexes; timings; results identical before and after optimization | v0.7 |
 | Aggregates | integration | each `groupBy` and metric against values computed independently in the test | v0.8 |

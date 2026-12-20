@@ -68,9 +68,11 @@ Validation runs in the server process right after submission. If the server stop
 - After logout, the old session cookie no longer authorizes any request.
 
 ### UC2: Browse the dataset catalogue (analyst, admin)
-- Analysts see only `published` datasets; admins see all and can filter by status.
-- A `draft`, `validating` or `archived` dataset requested by an analyst returns `404`, not `403`, so its existence
+- Analysts see only `published` datasets in the catalogue; admins see all and can filter by status.
+- A `draft` or `validating` dataset requested by an analyst returns `404`, not `403`, so its existence
   is not revealed.
+- An `archived` dataset is not listed, but stays readable by id (details and readings), so saved analyses on it
+  keep working (UC5).
 
 ### UC3: Explore readings (analyst, admin)
 - Filter by station, region, time interval and value ranges; sort by `recordedAt`, `temperatureC`,

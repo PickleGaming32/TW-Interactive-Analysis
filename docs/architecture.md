@@ -97,7 +97,7 @@ Roles: **A** = any logged-in user, **adm** = admin only.
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | GET | `/datasets` | A | catalogue; analysts get `published` only, admins may pass `?status=` |
-| GET | `/datasets/:id` | A | one dataset (analyst + non-published → 404) |
+| GET | `/datasets/:id` | A | one dataset; analysts get `404` for `draft` and `validating`, and can still open `archived` ones by id |
 | POST | `/datasets` | adm | create a `draft` dataset |
 | POST | `/datasets/:id/readings` | adm | bulk-add readings (draft only, max 5,000 per request) |
 | POST | `/datasets/:id/submit` | adm | `draft → validating` |
@@ -112,6 +112,8 @@ Roles: **A** = any logged-in user, **adm** = admin only.
 
 Query parameters for readings: `stationId`, `region`, `from`, `to` (ISO 8601), `minTemp`, `maxTemp`,
 `sort` (field name, prefix `-` for descending, default `recordedAt`), `limit` (1–500, default 50), `cursor`.
+`to` is exclusive. Unknown or repeated parameters are rejected with `400`. A cursor is only valid with the `sort` it
+was created for, and the client must keep the filters unchanged while paging.
 Response:
 
 ```json
