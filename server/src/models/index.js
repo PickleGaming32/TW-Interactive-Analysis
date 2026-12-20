@@ -88,7 +88,20 @@ export const SavedAnalysis = sequelize.define(
   { indexes: [{ unique: true, fields: ['ownerId', 'name'] }] },
 )
 
+// A login session. tokenHash is the SHA-256 of the cookie token; the token itself is never stored.
+export const Session = sequelize.define(
+  'Session',
+  {
+    tokenHash: { type: DataTypes.STRING(64), primaryKey: true },
+    expiresAt: { type: DataTypes.DATE, allowNull: false },
+  },
+  { updatedAt: false },
+)
+
 const required = (name) => ({ foreignKey: { name, allowNull: false } })
+
+User.hasMany(Session, { ...required('userId'), onDelete: 'CASCADE' })
+Session.belongsTo(User, required('userId'))
 
 User.hasMany(Dataset, { ...required('createdById'), onDelete: 'RESTRICT' })
 Dataset.belongsTo(User, { ...required('createdById'), as: 'createdBy' })
