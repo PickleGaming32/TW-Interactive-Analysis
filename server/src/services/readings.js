@@ -1,8 +1,8 @@
 import { Op } from 'sequelize'
-import { Reading, Station, RANGES, REGION_NAMES } from '../models/index.js'
+import { sequelize, Reading, Station, RANGES, REGION_NAMES, SORT_FIELDS } from '../models/index.js'
 import { validationError } from '../middleware/errors.js'
 
-export const SORT_FIELDS = ['recordedAt', 'temperatureC', 'humidityPct', 'windSpeedMs', 'precipitationMm']
+export { SORT_FIELDS }
 export const DEFAULT_LIMIT = 50
 export const MAX_LIMIT = 500
 const PARAMETERS = new Set(['stationId', 'region', 'from', 'to', 'minTemp', 'maxTemp', 'sort', 'limit', 'cursor'])
@@ -123,10 +123,16 @@ export async function findReadings(datasetId, q) {
   if (q.minTemp !== undefined) conditions.push({ temperatureC: { [Op.gte]: q.minTemp } })
   if (q.maxTemp !== undefined) conditions.push({ temperatureC: { [Op.lte]: q.maxTemp } })
   if (q.cursor) {
-    const after = desc ? Op.lt : Op.gt
-    conditions.push({
-      [Op.or]: [{ [field]: { [after]: q.cursor.v } }, { [field]: q.cursor.v, id: { [after]: q.cursor.id } }],
-    })
+    // Row-value comparison: (field, id) > (v, id). SQLite seeks straight to that position in the
+    // (datasetId, field) index (whose entries end with the rowid = id). The equivalent
+    // `field > v OR (field = v AND id > lastId)` only seeks on `field`, then filters every tied row
+    // before the cursor: 4 ms instead of 0.1 ms deep inside the 91% of zero-precipitation readings
+    // (docs/adr/0001-dbp-indexes.md). Sequelize has no row-value syntax, hence the literal: `field`
+    // comes from the SORT_FIELDS whitelist and both values are escaped.
+    const column = (name) => `\`Reading\`.\`${name}\``
+    conditions.push(
+      sequelize.literal(`(${column(field)}, ${column('id')}) ${desc ? '<' : '>'} (${sequelize.escape(q.cursor.v)}, ${sequelize.escape(q.cursor.id)})`),
+    )
   }
 
   const direction = desc ? 'DESC' : 'ASC'

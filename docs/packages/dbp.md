@@ -4,8 +4,8 @@
 into memory. **Verification:** reproducible seed (100,000 main rows), query plans, before/after timings,
 correct pagination.
 
-Status: **M1 alternatives** (this document). Implementation and evidence: v0.5 and v0.7. The decision record
-follows in `docs/adr/` once measured.
+Status: **implemented and measured** (v0.5 pagination, v0.7 indexes). Decision record:
+[ADR 0001](../adr/0001-dbp-indexes.md). Sections 1–3 are the M1 analysis; section 4 is the evidence.
 
 ## 1. Queries that matter
 
@@ -59,3 +59,32 @@ Each readings page shows the station code and region. Fetching the station per r
 - Before and after are measured on the same machine, data and Node version, which are written in the results.
 - Correctness: optimized and baseline queries must return identical rows (compared in a test).
 - Repeat at 1,000,000 readings to show how each strategy scales.
+
+## 4. Evidence (v0.7)
+
+| Required verification | Where |
+|---|---|
+| Reproducible seed, 100,000 main rows | `npm run seed` (deterministic, ~2 s); `-- --readings=1000000` for the 1M run |
+| Query plan | `EXPLAIN QUERY PLAN` of the SQL that `findReadings` actually issues, before and after, in [100k](dbp-results/100k.md) and [1M](dbp-results/1m.md); plan regression tests in `server/test/dbp.test.js` |
+| Before/after timings | same files: median and p95 of 20 runs, same data, same machine, environment recorded |
+| Correct pagination | `server/test/pagination.test.js` (I2, 29 cases); the benchmark also checks identical results before/after |
+
+Main results (medians, page of 50):
+
+| | 100k | 1M |
+|---|---:|---:|
+| Sort by a value field, before → after | ~205 → 1.4 ms | ~2,150 → 1.4 ms |
+| Deep page: `OFFSET` vs keyset cursor | 12.5 vs 1.4 ms | 114 vs 1.4 ms |
+| Inside a run of ties: `OR` cursor vs row-value cursor | 5.0 vs 0.25 ms | 56 vs 0.18 ms |
+| Broad filter: no statistics vs `ANALYZE` | 114 vs 1.4 ms | 1,986 vs 1.4 ms |
+| Used database size, without → with indexes | 10.7 → 20.5 MB | 107 → 205 MB |
+
+What the measurements changed compared with the M1 candidates (section 2):
+
+- **Composite indexes** were chosen as planned, but without `id`: it is the rowid, already at the end of every index entry.
+- **The cursor condition was rewritten** as a row value `(field, id) > (v, id)`. The M1 plan did not anticipate that
+  SQLite seeks only on `field` with the `OR` form, which the benchmark exposed in the precipitation sort.
+- **`ANALYZE` became part of the design.** Without statistics, a broad filter on one column with a sort on another
+  made the planner sort every match (114 ms at 100k, 2 s at 1M).
+- **Aggregation (2.3) and the N+1 check (2.4):** N+1 is covered by a test since v0.5 (query count independent of
+  page size). Aggregation arrives in v0.8.

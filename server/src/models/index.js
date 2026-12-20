@@ -66,6 +66,16 @@ export const Dataset = sequelize.define('Dataset', {
   publishedAt: { type: DataTypes.DATE },
 })
 
+// DBP (docs/adr/0001-dbp-indexes.md): one index per sortable field, so every readings page is an
+// index range scan in the requested order instead of a full scan plus a sort of the whole dataset.
+// `id` is not listed: id is the INTEGER PRIMARY KEY, i.e. SQLite's rowid, which every index entry
+// already ends with, so (datasetId, field) is ordered by (field, id) exactly as keyset paging needs.
+export const SORT_FIELDS = ['recordedAt', 'temperatureC', 'humidityPct', 'windSpeedMs', 'precipitationMm']
+export const SORT_INDEXES = SORT_FIELDS.map((field) => ({
+  name: `readings_dataset_${field}`,
+  fields: ['datasetId', field],
+}))
+
 export const Reading = sequelize.define(
   'Reading',
   {
@@ -78,7 +88,7 @@ export const Reading = sequelize.define(
   {
     // 100k+ rows that never change after publishing: createdAt/updatedAt would only cost space.
     timestamps: false,
-    indexes: [{ unique: true, fields: ['datasetId', 'stationId', 'recordedAt'] }],
+    indexes: [{ unique: true, fields: ['datasetId', 'stationId', 'recordedAt'] }, ...SORT_INDEXES],
   },
 )
 
