@@ -5,6 +5,7 @@ import { errorHandler, notFound } from './middleware/errors.js'
 import { authRouter } from './routes/auth.js'
 import { usersRouter } from './routes/users.js'
 import { datasetsRouter } from './routes/datasets.js'
+import { analysesRouter } from './routes/analyses.js'
 
 export const app = express()
 
@@ -20,6 +21,7 @@ app.use('/api', loadUser)
 app.use('/api/auth', authRouter)
 app.use('/api/users', usersRouter)
 app.use('/api/datasets', datasetsRouter)
+app.use('/api/analyses', analysesRouter)
 
 app.use(notFound)
 app.use(errorHandler)

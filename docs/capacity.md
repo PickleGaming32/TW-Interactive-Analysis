@@ -10,7 +10,7 @@ M1 records the workload assumptions. The load test at three levels and the capac
 | Readings | **100,000** | 50 stations × 2,000 hourly readings (≈ 83 days, from 2026-01-01T00:00Z) in one published dataset |
 | Datasets | 3 | the large published one, plus a 240-reading `draft` and a 240-reading `archived` sample. No `validating` one: startup would reset it to `draft` (see requirements §3) |
 | Users | 1 admin + 20 analysts | fixed passwords, documented in the README for the demo only (analysts added with authentication, v0.4) |
-| Saved analyses | 3 per analyst | added with saved analyses (v0.6) |
+| Saved analyses | 3 per analyst (60) | on the main dataset |
 
 The seed uses a fixed pseudo-random seed (mulberry32), so every run produces identical rows. A size parameter
 (`npm run seed -- --readings=N`) allows larger runs (e.g. 1,000,000) for DBP experiments. 100,000 readings
