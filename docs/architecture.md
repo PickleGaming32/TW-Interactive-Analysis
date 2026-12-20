@@ -83,6 +83,8 @@ the server runs `PRAGMA optimize=0x10002` at startup, so the query planner has s
 
 ## 4. REST API
 
+Endpoints marked *(M3)* are designed but not implemented yet; everything else is implemented and tested (M2).
+
 All routes are under `/api` and accept and return JSON, except CSV exports.
 Roles: **A** = any logged-in user, **adm** = admin only.
 
@@ -118,7 +120,7 @@ required. Problems are reported per field as `readings[i].field` (at most 20). 4
 |---|---|---|---|
 | GET | `/datasets/:id/readings` | A | filtered, sorted, cursor-paginated readings |
 | GET | `/datasets/:id/aggregates` | A | grouped metrics |
-| GET | `/datasets/:id/readings.csv` | A | streamed CSV of filtered readings |
+| GET | `/datasets/:id/readings.csv` *(M3)* | A | streamed CSV of filtered readings |
 
 Query parameters for readings: `stationId`, `region`, `from`, `to` (ISO 8601), `minTemp`, `maxTemp`,
 `sort` (field name, prefix `-` for descending, default `recordedAt`), `limit` (1–500, default 50), `cursor`.
@@ -149,8 +151,8 @@ Day and month keys are UTC dates (`2026-01-31`, `2026-01`). Response:
 ### Stations
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/stations` | A | list stations (filter `?region=`) |
-| POST | `/stations/import` | adm | fetch from registry and upsert by `code` |
+| GET | `/stations` *(M3)* | A | list stations (filter `?region=`) |
+| POST | `/stations/import` *(M3)* | adm | fetch from registry and upsert by `code` |
 
 ### Saved analyses
 | Method | Path | Role | Purpose |
@@ -181,10 +183,10 @@ Analyses on an archived dataset can be opened, run and deleted, but not created 
 | 404 | `NOT_FOUND` | missing, or exists but the caller may not know it does |
 | 409 | `CONFLICT` / `INVALID_TRANSITION` / `DATASET_NOT_DRAFT` / `DATASET_ARCHIVED` | unique violation; workflow transition not allowed (including submitting an empty draft); adding readings outside `draft`; editing an analysis on an archived dataset |
 | 413 | `PAYLOAD_TOO_LARGE` | JSON body over 1 MB |
-| 502 | `UPSTREAM_UNAVAILABLE` | station registry failed or timed out |
+| 502 | `UPSTREAM_UNAVAILABLE` *(M3)* | station registry failed or timed out |
 | 500 | `INTERNAL` | anything else; details only in server logs |
 
-## 5. Station registry contract
+## 5. Station registry contract *(M3)*
 
 The simulator plays a national station registry. Contract:
 
