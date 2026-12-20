@@ -8,15 +8,21 @@ M1 records the workload assumptions. The load test at three levels and the capac
 |---|---|---|
 | Stations | 50 | about 6 per region, across 8 regions |
 | Readings | **100,000** | 50 stations × 2,000 hourly readings (≈ 83 days, from 2026-01-01T00:00Z) in one published dataset |
-| Datasets | 4 | the large published one, plus one each in `draft`, `validating`, `archived` for workflow tests |
-| Users | 1 admin + 20 analysts | fixed passwords, documented in the README for the demo only |
-| Saved analyses | 3 per analyst | |
+| Datasets | 3 | the large published one, plus a 240-reading `draft` and a 240-reading `archived` sample. No `validating` one: startup would reset it to `draft` (see requirements §3) |
+| Users | 1 admin + 20 analysts | fixed passwords, documented in the README for the demo only (analysts added with authentication, v0.4) |
+| Saved analyses | 3 per analyst | added with saved analyses (v0.6) |
 
-The seed uses a fixed pseudo-random seed, so every run produces identical rows. A size parameter
-(`--readings=N`) allows larger runs (e.g. 1,000,000) for DBP experiments.
+The seed uses a fixed pseudo-random seed (mulberry32), so every run produces identical rows. A size parameter
+(`npm run seed -- --readings=N`) allows larger runs (e.g. 1,000,000) for DBP experiments. 100,000 readings
+seed in about 2 s and produce a 12 MB SQLite file.
 
-Values follow simple seasonal and daily curves plus noise, so aggregates and anomaly detection produce
-meaningful, non-uniform results.
+Values follow simple models so aggregates and anomaly detection produce meaningful, non-uniform results:
+
+- **Temperature:** regional base (colder in Centru and the north, warmer on the coast), −6.5 °C per 1,000 m of
+  elevation, warming of 9 °C from January to late March, a daily cycle peaking at 15:00, autocorrelated noise,
+  and rare spikes of ±8–14 °C (probability 0.05% per reading) for anomaly detection to find.
+- **Precipitation:** rain episodes that start with 3% probability per hour and continue with 70%.
+- **Humidity** follows the daily cycle inversely and rises during rain; **wind** is log-normal (median ≈ 2.7 m/s).
 
 ## 2. Users and traffic (assumed)
 
