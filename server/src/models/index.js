@@ -1,0 +1,108 @@
+import { DataTypes } from 'sequelize'
+import { sequelize } from '../db.js'
+
+// Physical ranges for readings and coordinates (invariant I5). Exported so request validation
+// in later versions uses the same numbers.
+export const RANGES = {
+  temperatureC: [-60, 60],
+  humidityPct: [0, 100],
+  windSpeedMs: [0, Infinity],
+  precipitationMm: [0, Infinity],
+  latitude: [-90, 90],
+  longitude: [-180, 180],
+}
+
+export const ROLES = ['analyst', 'admin']
+export const DATASET_STATUSES = ['draft', 'validating', 'published', 'archived']
+
+// Sequelize has no CHECK constraint support, but passes a string column type verbatim into
+// CREATE TABLE. Each column gets both a DB-level CHECK (the guarantee) and a model validator
+// (a readable error before the query is sent). Note: SQLite CHECK failures surface as
+// SequelizeUniqueConstraintError, so error mapping must inspect the message.
+function rangeColumn(name, { allowNull = false } = {}) {
+  const [min, max] = RANGES[name]
+  const conditions = [`\`${name}\` >= ${min}`]
+  if (max !== Infinity) conditions.push(`\`${name}\` <= ${max}`)
+  return {
+    type: `REAL CHECK (${conditions.join(' AND ')})`,
+    allowNull,
+    validate: max === Infinity ? { min } : { min, max },
+  }
+}
+
+function enumColumn(name, values, defaultValue) {
+  const list = values.map((v) => `'${v}'`).join(', ')
+  return {
+    type: `TEXT CHECK (\`${name}\` IN (${list}))`,
+    allowNull: false,
+    defaultValue,
+    validate: { isIn: [values] },
+  }
+}
+
+export const User = sequelize.define('User', {
+  username: { type: DataTypes.STRING, allowNull: false, unique: true, validate: { len: [3, 32] } },
+  passwordHash: { type: DataTypes.STRING, allowNull: false },
+  role: enumColumn('role', ROLES, 'analyst'),
+})
+
+export const Station = sequelize.define('Station', {
+  code: { type: DataTypes.STRING, allowNull: false, unique: true },
+  name: { type: DataTypes.STRING, allowNull: false },
+  region: { type: DataTypes.STRING, allowNull: false },
+  latitude: rangeColumn('latitude'),
+  longitude: rangeColumn('longitude'),
+  elevationM: { type: DataTypes.REAL },
+})
+
+export const Dataset = sequelize.define('Dataset', {
+  name: { type: DataTypes.STRING, allowNull: false, unique: true, validate: { len: [1, 100] } },
+  description: { type: DataTypes.TEXT },
+  status: enumColumn('status', DATASET_STATUSES, 'draft'),
+  validationError: { type: DataTypes.TEXT },
+  publishedAt: { type: DataTypes.DATE },
+})
+
+export const Reading = sequelize.define(
+  'Reading',
+  {
+    recordedAt: { type: DataTypes.DATE, allowNull: false },
+    temperatureC: rangeColumn('temperatureC'),
+    humidityPct: rangeColumn('humidityPct'),
+    windSpeedMs: rangeColumn('windSpeedMs'),
+    precipitationMm: rangeColumn('precipitationMm'),
+  },
+  {
+    // 100k+ rows that never change after publishing: createdAt/updatedAt would only cost space.
+    timestamps: false,
+    indexes: [{ unique: true, fields: ['datasetId', 'stationId', 'recordedAt'] }],
+  },
+)
+
+export const SavedAnalysis = sequelize.define(
+  'SavedAnalysis',
+  {
+    name: { type: DataTypes.STRING, allowNull: false, validate: { len: [1, 100] } },
+    definition: { type: DataTypes.JSON, allowNull: false },
+  },
+  { indexes: [{ unique: true, fields: ['ownerId', 'name'] }] },
+)
+
+const required = (name) => ({ foreignKey: { name, allowNull: false } })
+
+User.hasMany(Dataset, { ...required('createdById'), onDelete: 'RESTRICT' })
+Dataset.belongsTo(User, { ...required('createdById'), as: 'createdBy' })
+
+Dataset.hasMany(Reading, { ...required('datasetId'), onDelete: 'CASCADE' })
+Reading.belongsTo(Dataset, required('datasetId'))
+
+Station.hasMany(Reading, { ...required('stationId'), onDelete: 'RESTRICT' })
+Reading.belongsTo(Station, required('stationId'))
+
+User.hasMany(SavedAnalysis, { ...required('ownerId'), onDelete: 'CASCADE' })
+SavedAnalysis.belongsTo(User, { ...required('ownerId'), as: 'owner' })
+
+Dataset.hasMany(SavedAnalysis, { ...required('datasetId'), onDelete: 'RESTRICT' })
+SavedAnalysis.belongsTo(Dataset, required('datasetId'))
+
+export { sequelize }
