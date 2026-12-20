@@ -3,6 +3,26 @@
 Interactive data analysis platform: users explore large datasets, compute indicators and build visualizations.
 Web Technologies course project, 2026–2027. Architectural packages: **WRK** (Web Worker computation) and **DBP** (query optimization over large data).
 
+## Team
+
+| Member | Responsibility |
+|---|---|
+| PickleGaming32 | Track A: skeleton, data model and seed, readings API and pagination, DBP package |
+| andulazar | Track B: requirements and design docs, authentication, saved analyses, aggregation and coverage |
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/requirements.md](docs/requirements.md) | roles, use cases and acceptance criteria, workflow, invariants |
+| [docs/architecture.md](docs/architecture.md) | components, data model, REST API, security policy |
+| [docs/capacity.md](docs/capacity.md) | data volume, workload profile, service objectives |
+| [docs/testing.md](docs/testing.md) | test plan and coverage policy |
+| [docs/packages/](docs/packages/) | DBP and WRK: alternatives, experiments, evidence |
+| [docs/adr/](docs/adr/) | architecture decision records |
+| [docs/ai-usage.md](docs/ai-usage.md) | AI tools used and one engineering case per student |
+| [docs/spec/](docs/spec/) | the course specification |
+
 ## Stack
 
 - **server/**: Node.js LTS, Express 5, Sequelize 6, SQLite
