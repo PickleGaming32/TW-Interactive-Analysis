@@ -87,8 +87,8 @@ describe('register', () => {
     assert.equal(res.body.error.code, 'VALIDATION_ERROR')
   })
 
-  test('a body over the 100 kB JSON limit → 413, not 500', async () => {
-    const res = await request(app).post('/api/auth/register').send({ username: 'big', password: 'x'.repeat(200_000) })
+  test('a body over the 1 MB JSON limit → 413, not 500', async () => {
+    const res = await request(app).post('/api/auth/register').send({ username: 'big', password: 'x'.repeat(1_100_000) })
     assert.equal(res.status, 413)
     assert.equal(res.body.error.code, 'PAYLOAD_TOO_LARGE')
   })

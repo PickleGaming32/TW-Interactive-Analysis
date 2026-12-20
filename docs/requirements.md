@@ -53,9 +53,15 @@ stateDiagram-v2
 Any other transition is rejected with `409 INVALID_TRANSITION`. Repeating a transition (e.g. submitting twice)
 is rejected the same way, so it has no second effect.
 
-**Validation rules** (checked in SQL, not by loading readings into memory): every reading references an existing
-station; no two readings share `(stationId, recordedAt)` within the dataset; all values are inside the physical
-ranges in §5.
+**Validation rules** (checked in SQL, not by loading readings into memory). Each reading on its own is already
+guaranteed by the database when it is inserted (existing station, unique `(stationId, recordedAt)`, physical ranges:
+I5), so validation checks what no row constraint can express:
+- no reading is dated in the future (relative to the moment of validation);
+- no station's temperature changes by more than 20 °C between two consecutive readings at most an hour apart
+  (a sensor fault; the seeded data peaks at 15.1 °C).
+
+The reason for a failure (counts per rule) is stored in `validationError`, and cleared on the next submit.
+[ADR 0003](adr/0003-workflow-enforcement.md) records why.
 
 Validation runs in the server process right after submission. If the server stops while a dataset is
 `validating`, startup moves it back to `draft` with `validationError = "interrupted"`, so no dataset is stuck.
@@ -115,7 +121,7 @@ Validation runs in the server process right after submission. If the server stop
 | **I1** | Indicator computations return the same result in a Web Worker and on the main thread for the same input | Shared pure computation module; equivalence test *(M3)* |
 | **I2** | Server pagination never loses or duplicates a reading. **Assumption:** the dataset is not modified while it is paged; this holds for every non-`draft` dataset because its readings are read-only | Keyset (cursor) pagination ordered by `(sortField, id)`; property test over all pages |
 | **I3** | An analyst cannot perform admin operations; nobody can read or change another user's saved analyses | Authorization middleware and ownership checks in queries |
-| **I4** | Dataset status changes only along the transitions in §3; readings change only while their dataset is `draft` | Service-layer state machine; checked again inside the update transaction |
+| **I4** | Dataset status changes only along the transitions in §3; readings change only while their dataset is `draft` | Service-layer state machine; each transition is one conditional `UPDATE ... WHERE status = <from>`; database triggers reject inserting or changing readings of a non-`draft` dataset |
 | **I5** | Readings satisfy physical ranges: −60 ≤ `temperatureC` ≤ 60; 0 ≤ `humidityPct` ≤ 100; `windSpeedMs` ≥ 0; `precipitationMm` ≥ 0; `(datasetId, stationId, recordedAt)` is unique | Database `CHECK` and `UNIQUE` constraints, plus request validation |
 
 ## 6. Non-functional requirements

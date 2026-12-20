@@ -72,6 +72,9 @@ erDiagram
 
 SQLite enforces foreign keys only with `PRAGMA foreign_keys = ON`, which the connection sets.
 
+Two triggers on `Readings` (`readings_draft_only_insert`, `readings_draft_only_update`) reject inserting or changing a
+reading whose dataset is not `draft` (I4, v0.9): [ADR 0003](adr/0003-workflow-enforcement.md).
+
 Secondary indexes on `Readings` were added from measured query plans (DBP, v0.7): one `(datasetId, field)` index per
 sortable field. Rationale and numbers: [ADR 0001](adr/0001-dbp-indexes.md). Aggregates (v0.8) read one covering index
 `readings_dataset_aggregate` on `(datasetId, stationId, recordedAt, temperatureC, humidityPct, windSpeedMs,
@@ -101,10 +104,14 @@ Roles: **A** = any logged-in user, **adm** = admin only.
 |---|---|---|---|
 | GET | `/datasets` | A | catalogue; analysts get `published` only, admins may pass `?status=` |
 | GET | `/datasets/:id` | A | one dataset; analysts get `404` for `draft` and `validating`, and can still open `archived` ones by id |
-| POST | `/datasets` | adm | create a `draft` dataset |
-| POST | `/datasets/:id/readings` | adm | bulk-add readings (draft only, max 5,000 per request) |
-| POST | `/datasets/:id/submit` | adm | `draft → validating` |
-| POST | `/datasets/:id/archive` | adm | `published → archived` |
+| POST | `/datasets` | adm | create a `draft` dataset: `{ name, description? }` → `201` |
+| POST | `/datasets/:id/readings` | adm | bulk-add `{ readings: [...] }` (draft only, 1–4,000 per request, all or nothing) → `201 { added }` |
+| POST | `/datasets/:id/submit` | adm | `draft → validating` → `202`; validation then runs in the background (`GET` the dataset for the outcome) |
+| POST | `/datasets/:id/archive` | adm | `published → archived` → `200` |
+
+A reading in an upload is `{ stationId, recordedAt, temperatureC, humidityPct, windSpeedMs, precipitationMm }`, all
+required. Problems are reported per field as `readings[i].field` (at most 20). 4,000 rows keep an upload one
+`INSERT` statement under SQLite's 32,766 bound-value limit; JSON bodies may be up to 1 MB.
 
 ### Readings, aggregates, export
 | Method | Path | Role | Purpose |
@@ -172,7 +179,8 @@ Analyses on an archived dataset can be opened, run and deleted, but not created 
 | 401 | `UNAUTHENTICATED` | no or expired session; wrong credentials |
 | 403 | `FORBIDDEN` | logged in, but the role is not allowed |
 | 404 | `NOT_FOUND` | missing, or exists but the caller may not know it does |
-| 409 | `CONFLICT` / `INVALID_TRANSITION` / `DATASET_ARCHIVED` | unique violation; workflow transition not allowed; editing an analysis on an archived dataset |
+| 409 | `CONFLICT` / `INVALID_TRANSITION` / `DATASET_NOT_DRAFT` / `DATASET_ARCHIVED` | unique violation; workflow transition not allowed (including submitting an empty draft); adding readings outside `draft`; editing an analysis on an archived dataset |
+| 413 | `PAYLOAD_TOO_LARGE` | JSON body over 1 MB |
 | 502 | `UPSTREAM_UNAVAILABLE` | station registry failed or timed out |
 | 500 | `INTERNAL` | anything else; details only in server logs |
 
