@@ -10,12 +10,16 @@
     "dev:client": "npm run dev -w client",
     "seed": "npm run seed -w server --",
     "bench:dbp": "npm run bench:dbp -w server --",
+    "bench:aggregates": "npm run bench:aggregates -w server --",
     "start": "npm start -w server",
     "test": "npm test -w server",
+    "coverage": "npm run coverage -w server",
     "build": "npm run build -w client"
   },
   "overrides": {
     "tar": "^8.1.10",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "glob": "^15.0.9",
+    "minimatch": "^11.0.19"
   }
 }

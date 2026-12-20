@@ -4,8 +4,9 @@
 into memory. **Verification:** reproducible seed (100,000 main rows), query plans, before/after timings,
 correct pagination.
 
-Status: **implemented and measured** (v0.5 pagination, v0.7 indexes). Decision record:
-[ADR 0001](../adr/0001-dbp-indexes.md). Sections 1–3 are the M1 analysis; section 4 is the evidence.
+Status: **implemented and measured** (v0.5 pagination, v0.7 indexes, v0.8 aggregation). Decision records:
+[ADR 0001](../adr/0001-dbp-indexes.md) (readings), [ADR 0002](../adr/0002-dbp-aggregation-index.md) (aggregates).
+Sections 1–3 are the M1 analysis; sections 4 and 5 are the evidence.
 
 ## 1. Queries that matter
 
@@ -60,7 +61,7 @@ Each readings page shows the station code and region. Fetching the station per r
 - Correctness: optimized and baseline queries must return identical rows (compared in a test).
 - Repeat at 1,000,000 readings to show how each strategy scales.
 
-## 4. Evidence (v0.7)
+## 4. Evidence: readings (v0.7)
 
 | Required verification | Where |
 |---|---|
@@ -68,6 +69,9 @@ Each readings page shows the station code and region. Fetching the station per r
 | Query plan | `EXPLAIN QUERY PLAN` of the SQL that `findReadings` actually issues, before and after, in [100k](dbp-results/100k.md) and [1M](dbp-results/1m.md); plan regression tests in `server/test/dbp.test.js` |
 | Before/after timings | same files: median and p95 of 20 runs, same data, same machine, environment recorded |
 | Correct pagination | `server/test/pagination.test.js` (I2, 29 cases); the benchmark also checks identical results before/after |
+
+Measured in v0.7, before the v0.8 covering index existed. `npm run bench:dbp` now runs with that index present in
+both phases, so a rerun can differ slightly from these files.
 
 Main results (medians, page of 50):
 
@@ -86,5 +90,29 @@ What the measurements changed compared with the M1 candidates (section 2):
   SQLite seeks only on `field` with the `OR` form, which the benchmark exposed in the precipitation sort.
 - **`ANALYZE` became part of the design.** Without statistics, a broad filter on one column with a sort on another
   made the planner sort every match (114 ms at 100k, 2 s at 1M).
-- **Aggregation (2.3) and the N+1 check (2.4):** N+1 is covered by a test since v0.5 (query count independent of
-  page size). Aggregation arrives in v0.8.
+- **The N+1 check (2.4)** is covered by a test since v0.5 (query count independent of page size).
+
+## 5. Evidence: aggregation (v0.8)
+
+Q4 and Q5 run as one SQL `GROUP BY` per request (2.3, as planned), reading a covering index added after measuring.
+Reproduce with `npm run bench:aggregates`; full tables with plans: [100k](dbp-results/aggregates-100k.md),
+[1M](dbp-results/aggregates-1m.md). Correctness: `server/test/aggregates.test.js` compares every grouping and metric
+with values computed in plain JavaScript, and the benchmark checks identical results with and without the index.
+
+Main results (medians, all metrics unless noted):
+
+| | 100k | 1M |
+|---|---:|---:|
+| By station, without → with covering index | 210 → 21 ms | 2,284 → 193 ms |
+| By region | 77 → 49 ms | 873 → 521 ms |
+| By day | 111 → 86 ms | 1,214 → 987 ms |
+| By month (count, average temperature) | 78 → 58 ms | 889 → 636 ms |
+| By day, one station, one week | 1.1 → 0.8 ms | 0.8 → 0.8 ms |
+| Used database size, without → with the index | 20.5 → 27.1 MB | 205 → 271 MB |
+
+What the measurements changed compared with the M1 candidate (2.3):
+
+- **A covering index was needed.** With only the v0.7 indexes, SQLite read every row through an index that lacks the
+  measured columns, with one random table lookup per row: grouping by station was slower than a plain table scan.
+- **The summary table stays deferred.** The ≤ 800 ms objective holds at the seeded 100k (worst p95 90 ms), but grouping
+  a 1M dataset by day takes about 1 s; the summary table is the documented upgrade path (ADR 0002).

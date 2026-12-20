@@ -59,5 +59,28 @@ test('the indexes change no result: every page is identical with and without the
     assert.deepEqual(await firstPages(), withIndexes)
   } finally {
     for (const { name, fields } of SORT_INDEXES) await sequelize.query(`CREATE INDEX ${name} ON Readings (${fields.join(', ')})`)
+    // Dropping an index also drops its statistics; restore them so later plan tests see what a seeded
+    // database looks like.
+    await sequelize.query('ANALYZE')
   }
 })
+
+// Aggregates (ADR 0002): every grouping reads the covering index, never the table; grouping by
+// station reads it in order, so it needs no sort at all.
+for (const groupBy of ['station', 'region', 'day', 'month']) {
+  test(`aggregate by ${groupBy} reads only the covering index`, async () => {
+    const { aggregateReadings, parseAggregateQuery, METRIC_NAMES } = await import('../src/services/aggregates.js')
+    let sql
+    sequelize.options.logging = (s) => {
+      if (s.includes('GROUP BY')) sql = s.replace(/^Executing \([^)]*\): /, '')
+    }
+    try {
+      await aggregateReadings(DATASETS.published, parseAggregateQuery({ groupBy, metrics: METRIC_NAMES.join(',') }))
+    } finally {
+      sequelize.options.logging = false
+    }
+    const plan = (await sequelize.query(`EXPLAIN QUERY PLAN ${sql}`, { type: 'SELECT' })).map((s) => s.detail).join('\n')
+    assert.match(plan, /USING COVERING INDEX readings_dataset_aggregate/, plan)
+    if (groupBy === 'station') assert.doesNotMatch(plan, /TEMP B-TREE/, plan)
+  })
+}

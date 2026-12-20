@@ -69,4 +69,4 @@ Removing the indexes makes all 21 of those tests fail.
   it worthwhile; bulk loads outside the seed must run `ANALYZE`.
 - Unindexed timings vary by up to 2× between runs on the same machine (background load, CPU boost); indexed
   timings are stable to about ±0.2 ms. Ratios, not absolute numbers, are what transfers to other machines.
-- Aggregation queries (`GROUP BY`) are not covered here; they arrive in v0.8 and are measured there.
+- Aggregation queries (`GROUP BY`) are not covered here: see [ADR 0002](0002-dbp-aggregation-index.md) (v0.8).
