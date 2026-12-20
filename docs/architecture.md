@@ -72,8 +72,9 @@ erDiagram
 
 SQLite enforces foreign keys only with `PRAGMA foreign_keys = ON`, which the connection sets.
 
-Indexes beyond primary keys and `UNIQUE` constraints are **deliberately not designed up front**: the DBP package
-adds them from measured query plans (see [`packages/dbp.md`](packages/dbp.md)).
+Secondary indexes on `Readings` were added from measured query plans (DBP, v0.7): one `(datasetId, field)` index per
+sortable field. Rationale and numbers: [ADR 0001](adr/0001-dbp-indexes.md). The seed runs `ANALYZE` after loading, and
+the server runs `PRAGMA optimize=0x10002` at startup, so the query planner has statistics.
 
 ## 4. REST API
 

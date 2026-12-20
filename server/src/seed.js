@@ -135,7 +135,7 @@ export async function seed({ readings = 100_000, seed: seedValue = 20260101 } = 
   const rng = createRng(seedValue)
   await sequelize.sync({ force: true })
 
-  return sequelize.transaction(async (transaction) => {
+  const summary = await sequelize.transaction(async (transaction) => {
     // Demo accounts, documented in the README. One hash per distinct password: hashing is
     // deliberately slow (~100 ms), and 21 hashes per seed would slow every test that seeds.
     const [adminHash, analystHash] = await Promise.all([hashPassword(DEMO_PASSWORDS.admin), hashPassword(DEMO_PASSWORDS.analyst)])
@@ -176,4 +176,9 @@ export async function seed({ readings = 100_000, seed: seedValue = 20260101 } = 
     summary.savedAnalyses = analyses.length
     return summary
   })
+
+  // Planner statistics. Without them SQLite cannot tell a rare filter from a broad one and may sort
+  // the whole dataset (docs/adr/0001-dbp-indexes.md). Run after every bulk load.
+  await sequelize.query('ANALYZE')
+  return summary
 }

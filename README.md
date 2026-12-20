@@ -67,6 +67,16 @@ npm run dev:client      # UI on http://localhost:5173, proxies /api to the API
 npm test                # server tests (node:test + supertest, in-memory SQLite)
 ```
 
+## DBP benchmark
+
+```bash
+npm run seed            # or: npm run seed -- --readings=1000000
+npm run bench:dbp       # plans and timings without/with the sort indexes
+npm run bench:dbp -- --out=../docs/packages/dbp-results/100k.md
+```
+
+Results and the decision record: [docs/packages/dbp.md](docs/packages/dbp.md), [ADR 0001](docs/adr/0001-dbp-indexes.md).
+
 ## Production build
 
 ```bash
