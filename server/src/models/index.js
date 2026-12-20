@@ -12,6 +12,9 @@ export const RANGES = {
   longitude: [-180, 180],
 }
 
+// Romania's 8 development regions.
+export const REGION_NAMES = ['Nord-Est', 'Sud-Est', 'Sud-Muntenia', 'Sud-Vest Oltenia', 'Vest', 'Nord-Vest', 'Centru', 'București-Ilfov']
+
 export const ROLES = ['analyst', 'admin']
 export const DATASET_STATUSES = ['draft', 'validating', 'published', 'archived']
 

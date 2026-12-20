@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { seed, createRng } from '../src/seed.js'
-import { Dataset, Reading, Station, User } from '../src/models/index.js'
+import { Dataset, Reading, Station, User, REGION_NAMES } from '../src/models/index.js'
 
 // Everything except auto-generated timestamps, in a fixed order.
 async function snapshot() {
@@ -32,6 +32,8 @@ test('seed produces the requested volume and the expected datasets', async () =>
   assert.equal(await User.count({ where: { role: 'admin' } }), 1)
   assert.deepEqual((await Dataset.findAll({ order: [['id', 'ASC']] })).map((d) => d.status), ['published', 'draft', 'archived'])
   assert.equal(summary.stations, 50)
+  const regions = (await Station.findAll()).map((s) => s.region)
+  assert.deepEqual([...new Set(regions)].sort(), [...REGION_NAMES].sort(), 'stations cover exactly the 8 regions')
 })
 
 test('seeded values look like weather, not uniform noise', async () => {
